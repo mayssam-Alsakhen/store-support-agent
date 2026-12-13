@@ -3,8 +3,10 @@ import { answerQuestion } from "../services/agentService";
 import {
   conversationExists,
   createConversation,
+  getRecentMessages,
   saveMessage,
 } from "../services/conversationService";
+import type { ChatMessage } from "../services/conversationService";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -33,12 +35,17 @@ export async function chat(req: Request, res: Response) {
 
   try {
     let id: string;
+    let history: ChatMessage[] = [];
+
     if (conversationId) {
       if (!(await conversationExists(conversationId))) {
         res.status(404).json({ error: "conversation not found" });
         return;
       }
       id = conversationId;
+      // Read the earlier messages BEFORE saving the new one,
+      // so the new question is not counted twice.
+      history = await getRecentMessages(id);
     } else {
       id = await createConversation();
     }
@@ -46,7 +53,7 @@ export async function chat(req: Request, res: Response) {
     const text = message.trim();
     await saveMessage(id, "user", text);
 
-    const { answer, sources } = await answerQuestion(text);
+    const { answer, sources } = await answerQuestion(text, history);
     await saveMessage(id, "assistant", answer);
 
     res.json({ conversationId: id, answer, sources });
